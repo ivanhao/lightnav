@@ -140,13 +140,19 @@ with _db_lock:
             category TEXT NOT NULL DEFAULT '未分类',
             auth_required INTEGER NOT NULL DEFAULT 0,
             sort_order INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     """)
-    # 旧库迁移：补 auth_required 列
+    # 旧库迁移：补 auth_required / updated_at 列
     cols = {row[1] for row in _db.execute("PRAGMA table_info(links)").fetchall()}
     if "auth_required" not in cols:
         _db.execute("ALTER TABLE links ADD COLUMN auth_required INTEGER NOT NULL DEFAULT 0")
+    if "updated_at" not in cols:
+        # SQLite 的 ALTER TABLE 不支持非常量默认值，先用常量，再用 created_at 回填
+        _db.execute("ALTER TABLE links ADD COLUMN updated_at TEXT NOT NULL DEFAULT '1970-01-01'")
+        # 旧数据：使 updated_at 与 created_at 一致，不伪造一个不存在的修改时间
+        _db.execute("UPDATE links SET updated_at = created_at")
     _db.commit()
 
 
@@ -154,11 +160,11 @@ def list_links(include_private: bool) -> list[dict]:
     with _db_lock:
         if include_private:
             rows = _db.execute(
-                "SELECT id,title,url,icon,category,auth_required,sort_order FROM links ORDER BY sort_order,id"
+                "SELECT id,title,url,icon,category,auth_required,sort_order,created_at,updated_at FROM links ORDER BY sort_order,id"
             ).fetchall()
         else:
             rows = _db.execute(
-                "SELECT id,title,url,icon,category,auth_required,sort_order "
+                "SELECT id,title,url,icon,category,auth_required,sort_order,created_at,updated_at "
                 "FROM links WHERE auth_required=0 ORDER BY sort_order,id"
             ).fetchall()
     result = []
@@ -177,9 +183,11 @@ def find_by_url(url: str) -> bool:
 def create_link(title: str, url: str, icon: str, category: str, auth_required: bool) -> int:
     with _db_lock:
         maximum = _db.execute("SELECT COALESCE(MAX(sort_order),0) FROM links").fetchone()[0]
+        now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
         cur = _db.execute(
-            "INSERT INTO links(title,url,icon,category,auth_required,sort_order) VALUES(?,?,?,?,?,?)",
-            (title, url, icon, category, 1 if auth_required else 0, maximum + 1),
+            "INSERT INTO links(title,url,icon,category,auth_required,sort_order,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (title, url, icon, category, 1 if auth_required else 0, maximum + 1, now, now),
         )
         _db.commit()
         return cur.lastrowid
@@ -188,7 +196,7 @@ def create_link(title: str, url: str, icon: str, category: str, auth_required: b
 def update_link(link_id: int, title: str, url: str, icon: str, category: str, auth_required: bool) -> bool:
     with _db_lock:
         cur = _db.execute(
-            "UPDATE links SET title=?,url=?,icon=?,category=?,auth_required=? WHERE id=?",
+            "UPDATE links SET title=?,url=?,icon=?,category=?,auth_required=?,updated_at=datetime('now') WHERE id=?",
             (title, url, icon, category, 1 if auth_required else 0, link_id),
         )
         _db.commit()
@@ -327,7 +335,7 @@ def enrich_in_background(link_id: int, url: str, given_title: bool, given_icon: 
             return
         with _db_lock:
             _db.execute(
-                "UPDATE links SET title=?,icon=? WHERE id=? AND title=? AND icon=?",
+                "UPDATE links SET title=?,icon=?,updated_at=datetime('now') WHERE id=? AND title=? AND icon=?",
                 (new_title, new_icon, link_id, orig_title, orig_icon),
             )
             _db.commit()
