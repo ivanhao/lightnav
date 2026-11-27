@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check Python syntax
+        run: python -m py_compile server.py test-api.py
+
+      - name: Start server and run API tests
+        env:
+          NAV_PASSWORD: ci-test-password
+        run: |
+          python3 server.py > server.log 2>&1 &
+          SRV=$!
+          trap 'kill $SRV 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/links', timeout=1)" 2>/dev/null && break
+            sleep 0.5
+          done
+          python3 test-api.py

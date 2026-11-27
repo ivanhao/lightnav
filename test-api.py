@@ -8,8 +8,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import os
+
 B = "http://127.0.0.1:8000"
-PASSWORD = (Path(__file__).resolve().parent / "data" / "password.txt").read_text().strip()
+PASSWORD = os.environ.get("NAV_PASSWORD") or (
+    Path(__file__).resolve().parent / "data" / "password.txt"
+).read_text().strip()
 results = []
 
 # 匿名 opener（无 cookie）
