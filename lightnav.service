@@ -1,0 +1,16 @@
+[Unit]
+Description=LightNav - 轻量本地网址导航页
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lightnav
+ExecStart=/usr/bin/python3 /opt/lightnav/server.py
+Restart=on-failure
+RestartSec=2
+Environment=NAV_PORT=8000
+# 可选：想固定密码时，用 EnvironmentFile= 指向一个不入库的密码文件（见 README）。
+# 留空则首次启动自动生成随机密码并写入 data/password.txt。
+
+[Install]
+WantedBy=multi-user.target
