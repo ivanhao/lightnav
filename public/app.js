@@ -32,6 +32,8 @@ function setAuthed(value) {
   $('logoutBtn').style.display = authed ? '' : 'none';
   $('loginBtn').style.display = authed ? 'none' : '';
   $('addBtn').style.display = authed ? '' : 'none';
+  // 导入 / 导出 / 改密码均为管理操作，需登录
+  ['menuImport', 'menuExport', 'menuPassword'].forEach(id => { $(id).disabled = !authed; });
   if (authed) $('loginOverlay').classList.remove('show');
 }
 
@@ -137,10 +139,120 @@ $('overlay').onclick = e => { if (e.target === $('overlay')) closeModal(); };
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   closeModal();
+  closeSettings();
+  closeImport();
+  closePassword();
   $('loginOverlay').classList.remove('show');
 });
 
 $('q').oninput = e => { keyword = e.target.value.trim().toLowerCase(); render(); };
+
+// ---------- 设置菜单：导入 / 导出 / 修改密码 ----------
+function closeSettings() { $('settingsMenu').classList.remove('show'); }
+
+$('settingsBtn').onclick = e => {
+  e.stopPropagation();
+  $('settingsMenu').classList.toggle('show');
+};
+$('settingsMenu').onclick = e => {
+  const action = e.target.dataset.action;
+  if (!action) return;
+  closeSettings();
+  if (!authed) { $('loginBtn').click(); return; }
+  if (action === 'import') openImport();
+  if (action === 'export') exportData();
+  if (action === 'password') openPassword();
+};
+document.addEventListener('click', e => {
+  if (!e.target.closest('.menu-wrap')) closeSettings();
+});
+
+function openImport() {
+  $('importMsg').textContent = '';
+  $('importFile').value = '';
+  $('importText').value = '';
+  $('importOverlay').classList.add('show');
+}
+function closeImport() { $('importOverlay').classList.remove('show'); }
+$('importCancel').onclick = closeImport;
+$('importOverlay').onclick = e => { if (e.target === $('importOverlay')) closeImport(); };
+
+// 选择文件后读入文本框（统一走一个入口，便于用户确认内容）
+$('importFile').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { $('importText').value = await file.text(); }
+  catch (err) { $('importMsg').textContent = '读取文件失败：' + err.message; }
+};
+
+$('importForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = $('importMsg');
+  msg.textContent = '';
+  const text = $('importText').value.trim();
+  if (!text) { msg.textContent = '请选择文件或粘贴 JSON 内容'; return; }
+  let payload;
+  try { payload = JSON.parse(text); }
+  catch (err) { msg.textContent = 'JSON 格式错误：' + err.message; return; }
+  try {
+    const res = await api('/api/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    closeImport();
+    await load();
+    alert(`导入完成：新增 ${res.added} 条，跳过 ${res.skipped} 条`);
+  } catch (err) {
+    msg.textContent = err.message;
+  }
+};
+
+async function exportData() {
+  try {
+    const data = await api('/api/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nav_export_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    alert('导出失败：' + err.message);
+  }
+}
+
+function openPassword() {
+  $('passwordMsg').textContent = '';
+  $('pwdCurrent').value = '';
+  $('pwdNew').value = '';
+  $('pwdConfirm').value = '';
+  $('passwordOverlay').classList.add('show');
+  setTimeout(() => $('pwdCurrent').focus(), 50);
+}
+function closePassword() { $('passwordOverlay').classList.remove('show'); }
+$('passwordCancel').onclick = closePassword;
+$('passwordOverlay').onclick = e => { if (e.target === $('passwordOverlay')) closePassword(); };
+
+$('passwordForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = $('passwordMsg');
+  msg.textContent = '';
+  if ($('pwdNew').value !== $('pwdConfirm').value) { msg.textContent = '两次输入的新密码不一致'; return; }
+  try {
+    await api('/api/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current: $('pwdCurrent').value, new: $('pwdNew').value }),
+    });
+    closePassword();
+    await load();
+    alert('密码已修改，其它设备需重新登录。');
+  } catch (err) {
+    msg.textContent = err.message;
+  }
+};
 
 $('themeBtn').onclick = () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';

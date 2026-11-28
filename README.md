@@ -1,7 +1,7 @@
 # LightNav（Python 单文件版）
 
 一个轻量本地网址导航页：自定义添加网站、显示图标、点击跳转，数据保存在本地 SQLite。
-改写自 [luis330/PrivLink](https://github.com/luis330/PrivLink) 的核心设计，精简掉插件、导入导出等多余功能。
+改写自 [luis330/PrivLink](https://github.com/luis330/PrivLink) 的核心设计，精简掉插件等多余功能，保留并重写了导入 / 导出。
 
 ## 为什么是 Python
 
@@ -31,6 +31,9 @@ python3 server.py
 - **分类**：表单里是「已有分类下拉选 + ➕ 新分类手填」，不用每次敲字。
 - **后台抓取不卡前台**：保存时立即落库（标题缺省用域名、图标先留空），标题/图标在后台线程抓取并回填；页面每 5 秒静默刷新，用户无感知。
 - 关键词搜索、深浅主题；点击卡片新标签页跳转；✏️ 编辑；右键菜单删除。
+- **设置菜单**（顶栏 ⚙️，与主题按钮并列，登录后可用）：📥 导入链接（文件或粘贴 JSON，按网址去重）、📤 导出链接（下载 `nav_export_YYYY-MM-DD.json`）、🔑 修改密码。
+- 导入 / 导出格式兼容 `nav_export_*.json`：`isPrivate` 对应「需要认证」，可跨实例往返。
+- 改密写入 `data/password.txt`（优先级高于环境变量，页面改密即时持久生效），并轮换会话密钥使其它设备失效；`--password` 重装会清除该文件。
 - 数据全在 `data/nav.db` + `data/icons/`，备份迁移只拷 `data/`（含密码文件与会话密钥）。
 
 ## 安全
@@ -53,7 +56,10 @@ sudo systemctl enable --now lightnav
 ```bash
 # 终端 1：python3 server.py
 # 终端 2：
-python3 test-api.py     # 21 项（认证 / 私有可见性 / 后台不阻塞 / CRUD）
-node test-ui.js         # 19 项 Playwright 浏览器测试
+python3 test-api.py         # 21 项（认证 / 私有可见性 / 后台不阻塞 / CRUD）
+python3 test-settings-api.py # 26 项（导入 / 导出 / 修改密码）
+node test-ui.js             # 19 项 Playwright 基础交互测试
+node test-settings-ui.js    # 24 项 Playwright 设置菜单测试
 ```
+两个 UI 测试会自动使用独立端口和数据目录，不会污染正在运行的实例。
 浏览器测试需先 `npm i -D playwright && npx playwright install chromium`；若 playwright 装在别处，用 `PLAYWRIGHT_PATH=/path/to/playwright node test-ui.js` 指定。

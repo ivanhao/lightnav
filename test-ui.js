@@ -6,13 +6,19 @@ catch { console.error('需要先安装：npm i -D playwright && npx playwright i
 const { spawn } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const ROOT = __dirname;
+const PORT = Number(process.env.NAV_TEST_PORT || 8456);
+// 始终使用独立数据目录：不污染生产库，也保证“初始为空”等断言稳定成立。
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'lightnav-ui-'));
+const PASSWORD = 'test-password';
 
 (async () => {
-  const srv = spawn('python3', ['server.py'], { cwd: ROOT, stdio: 'ignore' });
+  const env = { ...process.env, NAV_PORT: String(PORT), NAV_DATA_DIR: DATA, NAV_PASSWORD: PASSWORD };
+  const srv = spawn('python3', ['server.py'], { cwd: ROOT, stdio: 'ignore', env });
   await new Promise(r => setTimeout(r, 1500));
-  const password = process.env.NAV_PASSWORD || fs.readFileSync(path.join(ROOT, 'data', 'password.txt'), 'utf8').trim();
+  const password = PASSWORD;
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const errors = [];
@@ -21,7 +27,7 @@ const ROOT = __dirname;
   const check = (n, ok, d) => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? ' — ' + d : ''}`); };
 
   try {
-    await page.goto('http://127.0.0.1:8000/', { waitUntil: 'networkidle' });
+    await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
 
     // 未登录：页面直接可见，无遮挡，能看到公开链接
     check('未登录页面可见（无全屏遮罩）', await page.locator('main').isVisible() && !(await page.locator('#loginOverlay').isVisible()));
@@ -92,6 +98,7 @@ const ROOT = __dirname;
   } finally {
     await browser.close();
     srv.kill();
+    fs.rmSync(DATA, { recursive: true, force: true });
   }
   const passed = results.filter(Boolean).length;
   console.log(`\n结果：${passed}/${results.length} 通过`);

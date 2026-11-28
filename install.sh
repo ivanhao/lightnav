@@ -121,6 +121,12 @@ else
   FINAL_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(12))')"
   log "已生成随机密码"
 fi
+# 显式指定 --password 时，删除 web 端改密生成的 password.txt，
+# 否则它优先级高于环境变量，会让 --password 看起来没生效。
+if [ -n "$PASS_ARG" ] && [ -f "$INSTALL_DIR/data/password.txt" ]; then
+  rm -f "$INSTALL_DIR/data/password.txt"
+  log "已清除旧的 password.txt，使用 --password 指定的密码"
+fi
 
 # 重写 env 文件：更新已知键，原样保留其他行（如用户手工添加的 NAV_DATA_DIR）
 ESC_PASS="${FINAL_PASSWORD//\\/\\\\}"

@@ -76,6 +76,16 @@
     .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(10,132,255,.16); }
     .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; margin: 4px 0 14px; }
     .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+    /* 设置下拉菜单（与主题按钮并列） */
+    .menu-wrap { position: relative; }
+    .menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 168px; background: var(--glass-strong); backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; display: none; z-index: 15; }
+    .menu.show { display: block; }
+    .menu button { width: 100%; text-align: left; border: none; background: transparent; color: var(--text); font-size: 14px; padding: 10px 12px; border-radius: 9px; cursor: pointer; }
+    .menu button:hover { background: var(--glass); color: var(--accent); }
+    .menu button:disabled { opacity: .45; cursor: not-allowed; }
+    .menu button:disabled:hover { background: transparent; color: var(--text); }
+    .field textarea { width: 100%; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--glass); color: var(--text); font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; resize: vertical; }
+    .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(10,132,255,.16); }
     .card .lock { position: absolute; top: 8px; left: 10px; font-size: 13px; }
     .card .name-wrap { display: flex; align-items: center; gap: 4px; max-width: 100%; }
     .topbar .login-btn, .topbar .logout { margin-left: 0; }
@@ -95,6 +105,14 @@
     </div>
     <div class="search"><input id="q" placeholder="搜索名称或网址…" autocomplete="off"></div>
     <button class="btn icon-btn" id="themeBtn" title="切换主题">🌙</button>
+    <div class="menu-wrap">
+      <button class="btn icon-btn" id="settingsBtn" title="设置" aria-label="设置">⚙️</button>
+      <div class="menu" id="settingsMenu">
+        <button data-action="import" id="menuImport">📥 导入链接</button>
+        <button data-action="export" id="menuExport">📤 导出链接</button>
+        <button data-action="password" id="menuPassword">🔑 修改密码</button>
+      </div>
+    </div>
     <button class="btn primary" id="addBtn" style="display:none">＋ 添加网站</button>
     <button class="btn login-btn" id="loginBtn" title="登录以查看私有链接">🔓 登录</button>
     <button class="btn logout" id="logoutBtn" title="退出登录" style="display:none">退出</button>
@@ -120,6 +138,37 @@
       <label class="check"><input type="checkbox" id="f-auth"> <span>🔒 需要认证后才能看到（登录后可见）</span></label>
       <div class="actions">
         <button type="button" class="btn" id="cancelBtn">取消</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 导入弹窗 -->
+  <div class="overlay" id="importOverlay">
+    <form class="modal" id="importForm" style="max-width:520px">
+      <h2>📥 导入链接</h2>
+      <div class="msg" id="importMsg"></div>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 14px">粘贴导出的 JSON，或选择 JSON 文件。按网址去重，已存在的链接会跳过，不会覆盖现有数据。</p>
+      <div class="field"><label>选择 JSON 文件</label><input type="file" id="importFile" accept=".json,application/json"></div>
+      <div class="field"><label>或直接粘贴 JSON 内容</label><textarea id="importText" rows="7" placeholder='{"categories": {...}}'></textarea></div>
+      <div class="actions">
+        <button type="button" class="btn" id="importCancel">取消</button>
+        <button type="submit" class="btn primary">导入</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 修改密码弹窗 -->
+  <div class="overlay" id="passwordOverlay">
+    <form class="modal" id="passwordForm" style="max-width:380px">
+      <h2>🔑 修改密码</h2>
+      <div class="msg" id="passwordMsg"></div>
+      <div class="field"><label>当前密码</label><input type="password" id="pwdCurrent" autocomplete="current-password" required></div>
+      <div class="field"><label>新密码（至少 4 位）</label><input type="password" id="pwdNew" autocomplete="new-password" minlength="4" required></div>
+      <div class="field"><label>确认新密码</label><input type="password" id="pwdConfirm" autocomplete="new-password" required></div>
+      <p style="color:var(--muted);font-size:12px;margin:0">修改后其它已登录设备需重新登录。新密码会保存在本地数据目录。</p>
+      <div class="actions">
+        <button type="button" class="btn" id="passwordCancel">取消</button>
         <button type="submit" class="btn primary">保存</button>
       </div>
     </form>

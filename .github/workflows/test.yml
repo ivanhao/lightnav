@@ -19,7 +19,7 @@ jobs:
           python-version: '3.11'
 
       - name: Check Python syntax
-        run: python -m py_compile server.py test-api.py
+        run: python -m py_compile server.py test-api.py test-settings-api.py
 
       - name: Start server and run API tests
         env:
@@ -33,3 +33,18 @@ jobs:
             sleep 0.5
           done
           python3 test-api.py
+
+      - name: Settings API tests (fresh data dir)
+        env:
+          NAV_PASSWORD: ci-test-password
+        run: |
+          sleep 1  # 等上一个 step 结束的服务完全释放端口
+          rm -rf ci-data && mkdir -p ci-data
+          NAV_DATA_DIR=$PWD/ci-data python3 server.py > settings-server.log 2>&1 &
+          SRV2=$!
+          trap 'kill $SRV2 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/links', timeout=1)" 2>/dev/null && break
+            sleep 0.5
+          done
+          NAV_DATA_DIR=$PWD/ci-data python3 test-settings-api.py

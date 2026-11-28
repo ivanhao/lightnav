@@ -60,14 +60,25 @@ SECRET = _load_secret()
 
 _pass_file = DATA_DIR / "password.txt"
 _env_password = os.environ.get("NAV_PASSWORD")
-if _env_password:
+# 优先级：web 端修改密码后写入的 password.txt > 环境变量 > 首次自动生成。
+# 这样在页面上改密码可以持久生效，即使环境变量里还是旧密码。
+# 注意：password.txt 若因属主/权限问题读不到，必须回退到环境变量，
+# 不能让服务启动失败（systemd 下会陷入崩溃重启循环）。
+PASSWORD = ""
+if _pass_file.exists():
+    try:
+        PASSWORD = _pass_file.read_text(encoding="utf-8").strip()
+    except OSError as e:
+        print(f"警告：无法读取 {_pass_file}（{e}），改用环境变量密码", flush=True)
+if not PASSWORD and _env_password:
     PASSWORD = _env_password
-elif _pass_file.exists():
-    PASSWORD = _pass_file.read_text(encoding="utf-8").strip()
-else:
+if not PASSWORD:
     PASSWORD = secrets.token_urlsafe(9)
-    _pass_file.write_text(PASSWORD, encoding="utf-8")
-    os.chmod(_pass_file, 0o600)
+    try:
+        _pass_file.write_text(PASSWORD, encoding="utf-8")
+        os.chmod(_pass_file, 0o600)
+    except OSError as e:
+        print(f"警告：无法写入 {_pass_file}（{e}）；密码只在本次运行有效", flush=True)
 
 SESSION_COOKIE = "lightnav_sid"
 SESSION_TTL = 60 * 60 * 24 * 7  # 7 天
@@ -399,6 +410,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/export":
+            # 导出全部链接（需登录），格式与 nav_export_*.json 一致，可往返导入
+            if not self.require_auth():
+                return
+            with _db_lock:
+                rows = _db.execute(
+                    "SELECT title,url,icon,category,auth_required FROM links ORDER BY sort_order,id"
+                ).fetchall()
+            categories: dict = {}
+            for r in rows:
+                cat = r["category"] or "未分类"
+                categories.setdefault(cat, {"isHidden": False, "links": []})["links"].append({
+                    "name": r["title"],
+                    "url": r["url"],
+                    "tips": r["url"],
+                    "icon": r["icon"],
+                    "isPrivate": bool(r["auth_required"]),
+                    "isDirect": False,
+                    "category": cat,
+                })
+            return self.send_json(200, {"categories": categories})
         if path == "/api/links":
             # 未登录只返回公开链接；登录后可看全部
             return self.send_json(200, {"links": list_links(is_authed(self)),
@@ -418,6 +450,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_file(ROOT / "public" / target)
 
     def do_POST(self):
+        global PASSWORD, SECRET
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/login":
             ip = self.client_ip()
@@ -437,6 +470,72 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/logout":
             cookie = f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+            return self.send_json(200, {"ok": True}, {"Set-Cookie": cookie})
+
+        if path == "/api/import":
+            # 导入其它导航页导出的 JSON：与导出格式一致（{"categories": {...}}）
+            if not self.require_auth():
+                return
+            try:
+                body = self.read_json()
+            except Exception:
+                return self.send_json(400, {"error": "请求格式错误"})
+            categories = body.get("categories")
+            if not isinstance(categories, dict):
+                return self.send_json(400, {"error": "缺少 categories 对象"})
+            added = skipped = 0
+            for cat, obj in categories.items():
+                if not isinstance(obj, dict):
+                    continue
+                for item in obj.get("links", []):
+                    if not isinstance(item, dict):
+                        continue
+                    try:
+                        url = normalize_url(item.get("url"))
+                    except Exception:
+                        url = ""
+                    if not url:
+                        continue
+                    title = str(item.get("name") or "").strip()[:80] or urllib.parse.urlsplit(url).hostname or url
+                    category = (str(item.get("category") or cat).strip()[:40]) or "未分类"
+                    icon = str(item.get("icon") or "").strip()
+                    auth_required = bool(item.get("isPrivate"))
+                    if find_by_url(url):
+                        skipped += 1
+                        continue
+                    create_link(title, url, icon, category, auth_required)
+                    added += 1
+            return self.send_json(200, {"added": added, "skipped": skipped})
+
+        if path == "/api/password":
+            # 修改密码：校验当前密码后写入 password.txt（优先于环境变量），
+            # 轮换签名密钥使所有旧会话失效，并为当前操作签发新会话。
+            if not self.require_auth():
+                return
+            try:
+                body = self.read_json()
+            except Exception:
+                return self.send_json(400, {"error": "请求格式错误"})
+            current = str(body.get("current") or "")
+            new = str(body.get("new") or "")
+            if not hmac.compare_digest(current, PASSWORD):
+                return self.send_json(401, {"error": "当前密码不正确"})
+            if len(new) < 4:
+                return self.send_json(400, {"error": "新密码至少 4 位"})
+            try:
+                _pass_file.write_text(new, encoding="utf-8")
+                os.chmod(_pass_file, 0o600)
+            except Exception as e:
+                return self.send_json(500, {"error": f"保存密码失败：{e}"})
+            PASSWORD = new
+            SECRET = secrets.token_hex(32).encode()
+            _secret_file = DATA_DIR / "secret.key"
+            try:
+                _secret_file.write_bytes(SECRET)
+                os.chmod(_secret_file, 0o600)
+            except Exception as e:
+                return self.send_json(500, {"error": f"保存会话密钥失败：{e}"})
+            cookie = f"{SESSION_COOKIE}={make_session()}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
             return self.send_json(200, {"ok": True}, {"Set-Cookie": cookie})
 
         if path == "/api/links":
@@ -507,7 +606,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"LightNav 已启动： http://localhost:{PORT}", flush=True)
-    if os.environ.get("NAV_PASSWORD"):
+    if _pass_file.exists():
+        print(f"密码来源：{_pass_file}（可能由页面修改过）", flush=True)
+    elif os.environ.get("NAV_PASSWORD"):
         print("密码来源：环境变量 NAV_PASSWORD", flush=True)
     else:
         print(f"访问密码： {PASSWORD}   （也已写入 {DATA_DIR / 'password.txt'}）", flush=True)
