@@ -7,17 +7,33 @@ const { spawn } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const net = require('net');
 
 const ROOT = __dirname;
-const PORT = Number(process.env.NAV_TEST_PORT || 8456);
 // 始终使用独立数据目录：不污染生产库，也保证“初始为空”等断言稳定成立。
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'lightnav-ui-'));
 const PASSWORD = 'test-password';
 
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
 (async () => {
+  const PORT = process.env.NAV_TEST_PORT ? Number(process.env.NAV_TEST_PORT) : await freePort();
   const env = { ...process.env, NAV_PORT: String(PORT), NAV_DATA_DIR: DATA, NAV_PASSWORD: PASSWORD };
   const srv = spawn('python3', ['server.py'], { cwd: ROOT, stdio: 'ignore', env });
-  await new Promise(r => setTimeout(r, 1500));
+  // 等服务就绪后再跑，避免固定 sleep 在慢机器或端口冲突时误判
+  for (let i = 0; i < 40; i++) {
+    try { await fetch(`http://127.0.0.1:${PORT}/api/links`); break; }
+    catch { await new Promise(r => setTimeout(r, 250)); }
+  }
   const password = PASSWORD;
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });

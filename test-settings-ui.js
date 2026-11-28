@@ -7,15 +7,32 @@ const { spawn } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const net = require('net');
 
 const ROOT = __dirname;
-const PORT = 8453;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'lightnav-ui-settings-'));
 
+// 取一个当前空闲端口，避免连续跑多个套件时固定端口尚未释放导致服务起不来。
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
 (async () => {
+  const PORT = await freePort();
   const env = { ...process.env, NAV_PORT: String(PORT), NAV_DATA_DIR: DATA, NAV_PASSWORD: 'p' };
   const srv = spawn('python3', ['server.py'], { cwd: ROOT, stdio: 'ignore', env });
-  await new Promise(r => setTimeout(r, 1500));
+  // 轮询等服务真正就绪，而不是固定 sleep（慢机器上更稳）
+  for (let i = 0; i < 40; i++) {
+    try { await fetch(`http://127.0.0.1:${PORT}/api/links`); break; }
+    catch { await new Promise(r => setTimeout(r, 250)); }
+  }
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, acceptDownloads: true });
   const errors = [];

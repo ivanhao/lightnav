@@ -65,9 +65,11 @@ _env_password = os.environ.get("NAV_PASSWORD")
 # 注意：password.txt 若因属主/权限问题读不到，必须回退到环境变量，
 # 不能让服务启动失败（systemd 下会陷入崩溃重启循环）。
 PASSWORD = ""
+_password_from_file = False
 if _pass_file.exists():
     try:
         PASSWORD = _pass_file.read_text(encoding="utf-8").strip()
+        _password_from_file = bool(PASSWORD)
     except OSError as e:
         print(f"警告：无法读取 {_pass_file}（{e}），改用环境变量密码", flush=True)
 if not PASSWORD and _env_password:
@@ -450,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_file(ROOT / "public" / target)
 
     def do_POST(self):
-        global PASSWORD, SECRET
+        global PASSWORD, SECRET, _password_from_file
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/login":
             ip = self.client_ip()
@@ -528,6 +530,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json(500, {"error": f"保存密码失败：{e}"})
             PASSWORD = new
+            _password_from_file = True
             SECRET = secrets.token_hex(32).encode()
             _secret_file = DATA_DIR / "secret.key"
             try:
@@ -606,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"LightNav 已启动： http://localhost:{PORT}", flush=True)
-    if _pass_file.exists():
+    if _password_from_file:
         print(f"密码来源：{_pass_file}（可能由页面修改过）", flush=True)
     elif os.environ.get("NAV_PASSWORD"):
         print("密码来源：环境变量 NAV_PASSWORD", flush=True)
