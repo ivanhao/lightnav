@@ -5,12 +5,12 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch target page
+      - name: Fetch API data
         run: |
-          curl -sSL --max-time 60 -A 'Mozilla/5.0' https://navi.ivanhao1984.workers.dev/ -o navi-page.html || true
-          echo "=== size ==="; wc -c navi-page.html || true
-          echo "=== head ==="; head -c 500 navi-page.html || true
+          curl -sSL --max-time 60 -A 'Mozilla/5.0' https://navi.ivanhao1984.workers.dev/api/getLinks -o navi-data.json
+          echo "=== size ==="; wc -c navi-data.json
+          echo "=== head ==="; head -c 500 navi-data.json
       - uses: actions/upload-artifact@v4
         with:
-          name: navi-page
-          path: navi-page.html
+          name: navi-data
+          path: navi-data.json
