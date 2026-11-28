@@ -1,0 +1,16 @@
+name: fetch-navi
+on:
+  workflow_dispatch:
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch target page
+        run: |
+          curl -sSL --max-time 60 -A 'Mozilla/5.0' https://navi.ivanhao1984.workers.dev/ -o navi-page.html || true
+          echo "=== size ==="; wc -c navi-page.html || true
+          echo "=== head ==="; head -c 500 navi-page.html || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navi-page
+          path: navi-page.html
